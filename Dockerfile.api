@@ -1,0 +1,9 @@
+FROM node:24-alpine
+
+WORKDIR /app
+COPY services/api/package*.json ./services/api/
+RUN npm --prefix services/api install --omit=dev && npm --prefix services/api install tsx --no-save
+
+COPY services/api/ ./services/api/
+EXPOSE 4000
+CMD ["npx", "--prefix", "services/api", "tsx", "services/api/src/server.ts"]
