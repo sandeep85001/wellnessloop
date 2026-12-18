@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "test": "tsx --test src/mealPlanner.test.ts src/validation.test.ts src/coach.test.ts"
+    "start": "tsx src/server.ts",
+    "test": "tsx --test src/mealPlanner.test.ts src/validation.test.ts src/coach.test.ts src/booklet.test.ts src/workouts.test.ts src/rateLimit.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.10.0",

@@ -1,6 +1,7 @@
 import dotenv from 'dotenv'
 import express, { type Request, type Response } from 'express'
 import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import pg from 'pg'
@@ -9,23 +10,59 @@ import { makeMealPlan } from './mealPlanner.js'
 import { make30DayPlan, render30DayBookletPdf } from './booklet.js'
 import { answerCoachWithGeminiRAG } from './coach.js'
 import type { CoachTelemetry } from './rag.js'
+import { createRateLimiter } from './rateLimit.js'
 import { buildWeekly5DaySplit } from './workouts.js'
 import { COMMON_FOODS, searchLocalFoods, searchOpenFoodFacts, type FoodRecord } from './foods.js'
 import { intakeSchema, loginSchema, optionalNumber, registerSchema, type Intake } from './validation.js'
 
-dotenv.config({ path: resolve(dirname(fileURLToPath(import.meta.url)), '../../../.env') })
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const repoRoot = resolve(__dirname, '../../..')
+dotenv.config({ path: resolve(repoRoot, '.env') })
 const { Pool } = pg
 const app = express()
+app.disable('x-powered-by')
 app.set('trust proxy', 1)
 const port = Number(process.env.PORT ?? 4000)
 const plannerUrl = process.env.PLANNER_URL ?? 'http://127.0.0.1:8000'
 const fdcApiKey = process.env.FDC_API_KEY ?? 'DEMO_KEY'
 const fdcBaseUrl = 'https://api.nal.usda.gov/fdc/v1'
 const mealDbBaseUrl = 'https://www.themealdb.com/api/json/v1/1'
-const pool = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL }) : null
+const pool = process.env.DATABASE_URL
+  ? new Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    })
+  : null
 const SESSION_COOKIE = 'wl_session'
 const SESSION_DAYS = 7
 app.use(express.json({ limit: '32kb' }))
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
+  next()
+})
+
+const authLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  maxRequests: 15,
+  message: 'Too many sign-in attempts. Please wait a few minutes and try again.',
+  keyPrefix: 'auth',
+})
+const chatLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  maxRequests: 25,
+  message: 'You have sent many coach questions quickly. Please wait a few minutes.',
+  keyPrefix: 'chat',
+})
+const lookupLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 60,
+  message: 'Food and recipe searches are cooling down. Please retry in a few seconds.',
+  keyPrefix: 'lookup',
+})
 
 type FitnessSummary = { averageSpeedKmh: number; paceMinutesPerKm: number } | null
 type User = { id: number; email: string; name: string }
@@ -191,7 +228,7 @@ async function hasProfile(userId: number): Promise<boolean> {
 
 app.get('/api/v1/health', (_req, res) => res.json({ status: 'ok', service: 'wellnessloop-api' }))
 
-app.get('/api/v1/foods/search', async (req, res) => {
+app.get('/api/v1/foods/search', lookupLimiter, async (req, res) => {
   const query = String(req.query.query ?? '').trim().slice(0, 60)
   if (query.length < 2) return res.json({ items: [], source: 'Quick Reference + Open Food Facts + USDA' })
   const cacheKey = query.toLowerCase()
@@ -247,7 +284,7 @@ app.get('/api/v1/foods/search', async (req, res) => {
   }
 })
 
-app.get('/api/v1/recipes/discover', async (req, res) => {
+app.get('/api/v1/recipes/discover', lookupLimiter, async (req, res) => {
   const query = String(req.query.query ?? '').trim().slice(0, 50)
   const ingredient = String(req.query.ingredient ?? '').trim().toLowerCase().replace(/[^a-z0-9 _-]/g, '').slice(0, 40)
   const requestedDiet = String(req.query.dietStyle ?? '')
@@ -274,7 +311,7 @@ app.get('/api/v1/recipes/discover', async (req, res) => {
   }
 })
 
-app.get('/api/v1/recipes/:mealId', async (req, res) => {
+app.get('/api/v1/recipes/:mealId', lookupLimiter, async (req, res) => {
   const mealId = String(req.params.mealId)
   if (!/^\d{4,12}$/.test(mealId)) return res.status(400).json({ message: 'That recipe ID is not valid.' })
   try {
@@ -292,7 +329,7 @@ app.get('/api/v1/recipes/:mealId', async (req, res) => {
   }
 })
 
-app.post('/api/v1/auth/register', async (req, res) => {
+app.post('/api/v1/auth/register', authLimiter, async (req, res) => {
   const parsed = registerSchema.safeParse(req.body)
   if (!parsed.success) return res.status(400).json({ message: parsed.error.issues[0]?.message ?? 'Please check your account details.' })
   const email = parsed.data.email.toLowerCase()
@@ -322,7 +359,7 @@ app.post('/api/v1/auth/register', async (req, res) => {
   }
 })
 
-app.post('/api/v1/auth/login', async (req, res) => {
+app.post('/api/v1/auth/login', authLimiter, async (req, res) => {
   const parsed = loginSchema.safeParse(req.body)
   if (!parsed.success) return res.status(400).json({ message: 'Enter a valid email and password.' })
   const email = parsed.data.email.toLowerCase()
@@ -605,7 +642,7 @@ app.get('/api/v1/chat/history', async (req, res) => {
   }
 })
 
-app.post('/api/v1/chat', async (req, res) => {
+app.post('/api/v1/chat', chatLimiter, async (req, res) => {
   const parsed = z.object({ message: z.string().trim().min(1).max(1000) }).safeParse(req.body)
   if (!parsed.success) return res.status(400).json({ message: 'Enter a message between 1 and 1,000 characters.' })
   try {
@@ -928,6 +965,7 @@ app.get('/api/v1/workouts/weekly-split', async (req, res) => {
 
 app.get('/api/v1/workouts/logs', async (req, res) => {
   const date = String(req.query.date ?? new Date().toISOString().slice(0, 10))
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ message: 'Choose a valid workout-log date.' })
   try {
     const user = await currentUser(req)
     if (!user) return res.status(401).json({ message: 'Sign in to view workout logs.' })
@@ -992,9 +1030,27 @@ app.post('/api/v1/workouts/log', async (req, res) => {
   }
 })
 
+const webDistDir = resolve(repoRoot, 'apps/web/dist')
+const webIndexPath = resolve(webDistDir, 'index.html')
+if ((process.env.SERVE_STATIC === 'true' || process.env.NODE_ENV === 'production') && existsSync(webIndexPath)) {
+  app.use(express.static(webDistDir, { index: false }))
+  app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => res.sendFile(webIndexPath))
+}
+
 async function ensureSchemaMigrations() {
   if (!pool) return
   try {
+    const check = await pool.query<{ exists: string | null }>(`SELECT to_regclass('public.users') AS exists`)
+    if (!check.rows[0]?.exists) {
+      const migrationsDir = resolve(repoRoot, 'db/migrations')
+      if (existsSync(migrationsDir)) {
+        const files = readdirSync(migrationsDir).filter((file) => /^\d+_.*\.sql$/i.test(file)).sort()
+        for (const file of files) {
+          const sql = readFileSync(resolve(migrationsDir, file), 'utf8')
+          await pool.query(sql)
+        }
+      }
+    }
     await pool.query(`
       ALTER TABLE profiles
         ADD COLUMN IF NOT EXISTS water_goal_glasses INTEGER NOT NULL DEFAULT 8 CHECK (water_goal_glasses BETWEEN 4 AND 20),

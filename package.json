@@ -5,7 +5,9 @@
     "dev": "concurrently -k -n api,web -c blue,green \"npm run dev:api\" \"npm run dev:web\"",
     "dev:api": "npm --prefix services/api run dev",
     "dev:web": "npm --prefix apps/web run dev",
-    "build:web": "npm --prefix apps/web run build"
+    "build:web": "npm --prefix apps/web run build",
+    "build": "npm install --prefix services/api && npm install --prefix apps/web && npm run build:web",
+    "start": "npm --prefix services/api run start"
   },
   "devDependencies": { "concurrently": "^9.2.1" }
 }
