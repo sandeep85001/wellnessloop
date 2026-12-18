@@ -4,8 +4,11 @@ A full-stack wellness planning, nutrition tracking, hydration reminder, and 3D k
 
 ## Documentation
 
-- **[Complete User Manual (Markdown)](docs/USER_MANUAL.md)** · **[Word Edition (.docx)](docs/WellnessLoop_User_Manual.docx)** — Full walkthrough of every screen, client demo script, visual flow diagrams, and exact formulas (Mifflin–St Jeor BMR, meal scaling, protein top-ups, BMI, speed/pace, and consistency tracking).
-- **[Developer Blueprint & Step-by-Step Guide (Markdown)](docs/DEVELOPER_GUIDE.md)** · **[Word Edition (.docx)](docs/WellnessLoop_Developer_Guide.docx)** — New-developer onboarding guide with visual System Mind Map, End-to-End Technical Flow Map, Page-to-API Map, PostgreSQL ER Diagram, tech stack & languages by page, internal/external API contracts, and deployment checklist.
+- **[End-to-End Architecture & Project Guide](docs/END_TO_END_ARCHITECTURE_AND_GUIDE.md)** — Complete v2 architecture blueprint: system diagram, frontend & backend module reference, all HTTP endpoints, PostgreSQL `001`–`010` schema, security design, scientific formulas, RAG + Gemini flow, and deployment pipeline.
+- **[100 Technical Questions & Answers (Mid to Advanced)](docs/TECHNICAL_100_QA.md)** — Deep-dive Q1–Q100 engineering breakdown covering architecture, cryptography, security hardening, SQL transactions, nutrition math, 3D WebGL, RAG grounding, and Docker/Render DevOps.
+- **[Share & Beginner Deploy Guide](docs/DEPLOY_AND_SHARE.md)** — Step-by-step instructions to share live via Cloudflare Tunnel or deploy 24/7 on Render with a custom domain.
+- **[Complete User Manual (Markdown)](docs/USER_MANUAL.md)** · **[Word Edition (.docx)](docs/WellnessLoop_User_Manual.docx)** — Full walkthrough of every screen, client demo script, and exact formulas.
+- **[Developer Blueprint & Step-by-Step Guide (Markdown)](docs/DEVELOPER_GUIDE.md)** · **[Word Edition (.docx)](docs/WellnessLoop_Developer_Guide.docx)** — Onboarding guide with system diagrams and API contracts.
 
 ## Stack
 
